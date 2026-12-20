@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block title %}Add session · {{ course.code }}{% endblock %}
+
+{% block content %}
+  <p class="crumbs">
+    <a href="{% url 'tracker:course_list' %}">My courses</a> /
+    <a href="{% url 'tracker:course_detail' course.pk %}">{{ course.code }}</a> / Add session
+  </p>
+  <h1>Add a session</h1>
+  <p class="muted">{{ course.name }} · everyone enrolled starts as present, so you only change the exceptions.</p>
+
+  <form method="post" class="card narrow">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<p class="error">{{ form.non_field_errors.0 }}</p>{% endif %}
+
+    <label for="{{ form.date.id_for_label }}">Date</label>
+    {{ form.date }}
+    {% for error in form.date.errors %}<p class="error">{{ error }}</p>{% endfor %}
+
+    <label for="{{ form.topic.id_for_label }}">Topic</label>
+    {{ form.topic }}
+    {% for error in form.topic.errors %}<p class="error">{{ error }}</p>{% endfor %}
+
+    <div class="actions">
+      <button class="btn" type="submit">Save session</button>
+      <a href="{% url 'tracker:course_detail' course.pk %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

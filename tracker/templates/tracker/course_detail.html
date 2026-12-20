@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}{{ course.code }} · Class Attendance{% endblock %}
+
+{% block content %}
+  <p class="crumbs"><a href="{% url 'tracker:course_list' %}">My courses</a> / {{ course.code }}</p>
+  <div class="page-head">
+    <div>
+      <h1>{{ course.name }}</h1>
+      <p class="muted">{{ course.code }} · {{ rows|length }} students · {{ sessions|length }} sessions</p>
+    </div>
+    <a class="btn" href="{% url 'tracker:session_create' course.pk %}">Add session</a>
+  </div>
+
+  {% if course.description %}<p>{{ course.description }}</p>{% endif %}
+
+  <h2>Students</h2>
+  {% if rows %}
+    <table>
+      <thead>
+        <tr>
+          <th>Student</th>
+          <th>Email</th>
+          <th class="num">Attended</th>
+          <th class="num">Rate</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>{{ row.student.full_name }}</td>
+            <td class="muted">{{ row.student.email }}</td>
+            <td class="num">{{ row.attended }} / {{ row.counted }}</td>
+            <td class="num">
+              {% if row.rate is None %}<span class="muted">-</span>{% else %}{{ row.rate }}%{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Nobody is enrolled in this course yet.</p>
+  {% endif %}
+
+  <h2>Sessions</h2>
+  {% if sessions %}
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Topic</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for session in sessions %}
+          <tr>
+            <td>{{ session.date|date:"D, d M Y" }}</td>
+            <td>{{ session.topic }}</td>
+            <td class="right">
+              <a href="{% url 'tracker:session_detail' course.pk session.pk %}">Take attendance</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">No sessions yet.</p>
+  {% endif %}
+{% endblock %}

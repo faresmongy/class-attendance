@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}My courses · Class Attendance{% endblock %}
+
+{% block content %}
+  <h1>My courses</h1>
+  {% if courses %}
+    <table>
+      <thead>
+        <tr>
+          <th>Code</th>
+          <th>Course</th>
+          <th class="num">Students</th>
+          <th class="num">Sessions</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for course in courses %}
+          <tr>
+            <td class="mono">{{ course.code }}</td>
+            <td>{{ course.name }}</td>
+            <td class="num">{{ course.student_count }}</td>
+            <td class="num">{{ course.session_count }}</td>
+            <td class="right"><a href="{% url 'tracker:course_detail' course.pk %}">Open</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">No courses are assigned to your account yet. Ask an admin to add one.</p>
+  {% endif %}
+{% endblock %}

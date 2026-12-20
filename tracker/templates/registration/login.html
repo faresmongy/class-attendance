@@ -1,0 +1,28 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in · Class Attendance</title>
+  <link rel="stylesheet" href="{% static 'tracker/style.css' %}">
+</head>
+<body>
+  <main class="login-wrap">
+    <h1>Class Attendance</h1>
+    <p class="muted">Sign in to take attendance for your courses.</p>
+    <form method="post" class="card">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <p class="error">{{ form.non_field_errors.0 }}</p>
+      {% endif %}
+      <label for="id_username">Username</label>
+      <input type="text" name="username" id="id_username" autofocus required>
+      <label for="id_password">Password</label>
+      <input type="password" name="password" id="id_password" required>
+      <button class="btn" type="submit">Log in</button>
+      <input type="hidden" name="next" value="{{ next }}">
+    </form>
+  </main>
+</body>
+</html>

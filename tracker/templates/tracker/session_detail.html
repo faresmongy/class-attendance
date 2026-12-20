@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}{{ session.topic }} · {{ course.code }}{% endblock %}
+
+{% block content %}
+  <p class="crumbs">
+    <a href="{% url 'tracker:course_list' %}">My courses</a> /
+    <a href="{% url 'tracker:course_detail' course.pk %}">{{ course.code }}</a> /
+    {{ session.date|date:"d M Y" }}
+  </p>
+  <h1>{{ session.topic }}</h1>
+  <p class="muted">{{ course.name }} · {{ session.date|date:"l, d F Y" }}</p>
+
+  <form method="post">
+    {% csrf_token %}
+    {{ formset.management_form }}
+    {% if formset.non_form_errors %}<p class="error">{{ formset.non_form_errors.0 }}</p>{% endif %}
+
+    <table>
+      <thead>
+        <tr>
+          <th>Student</th>
+          <th class="status-col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for form in formset %}
+          <tr>
+            <td>
+              {{ form.id }}
+              {{ form.instance.enrollment.student.full_name }}
+            </td>
+            <td>{{ form.status }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="2" class="muted">Nobody is enrolled in this course.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <div class="actions">
+      <button class="btn" type="submit">Save attendance</button>
+      <a href="{% url 'tracker:course_detail' course.pk %}">Back to course</a>
+    </div>
+  </form>
+{% endblock %}
