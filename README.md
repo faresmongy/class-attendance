@@ -7,6 +7,18 @@ The course page shows a running attendance rate per student.
 Built as a portfolio-sized project: one app, five models, class-based views, a formset, and a
 permission rule that stops a teacher from opening someone else's course.
 
+## Screenshots
+
+Both are real captures of the app running locally, signed in as the demo teacher.
+
+![Course page: enrolled students with attendance rates, and the session list](docs/screenshots/course-page.png)
+
+*Course page: each enrolled student with a running attendance rate, and every class session with a link to take attendance. The students shown are sample data created by `seed_demo`, not real people.*
+
+![Attendance form: every enrolled student with a Present/Absent dropdown](docs/screenshots/attendance-form.png)
+
+*Attendance form: everyone starts present, so the teacher only changes the exceptions. Also sample data.*
+
 ## Run it
 
 ```bash
