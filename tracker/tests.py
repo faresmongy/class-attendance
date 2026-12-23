@@ -298,6 +298,53 @@ class IdTamperingTests(BaseSetup):
         self.assertEqual(self.status_of(self.other_record), "present")
 
 
+class AttendanceRateTests(BaseSetup):
+    """The per-student percentage on the course page."""
+
+    def rate_for(self, student):
+        self.client.force_login(self.teacher)
+        response = self.client.get(reverse("tracker:course_detail", args=[self.course.pk]))
+        return next(row for row in response.context["rows"] if row["student"] == student)
+
+    def test_rate_is_none_when_nothing_has_been_counted(self):
+        # A course with no sessions at all has no percentage to show.
+        fresh = Course.objects.create(code="CS303", name="Networks", teacher=self.teacher)
+        newcomer = Student.objects.create(full_name="Nada Fouad", email="nada@example.com")
+        Enrollment.objects.create(course=fresh, student=newcomer)
+
+        self.client.force_login(self.teacher)
+        response = self.client.get(reverse("tracker:course_detail", args=[fresh.pk]))
+
+        row = next(row for row in response.context["rows"] if row["student"] == newcomer)
+        self.assertEqual(row["counted"], 0)
+        self.assertIsNone(row["rate"])
+
+    def test_rate_rounds_to_a_whole_percent(self):
+        # setUp marks Ali present for one session; two more give two out of three.
+        for days, status in ((2, "present"), (3, "absent")):
+            session = ClassSession.objects.create(
+                course=self.course,
+                date=timezone.localdate() - timedelta(days=days),
+                topic=f"Topic {days}",
+            )
+            AttendanceRecord.objects.create(session=session, enrollment=self.ali_enrollment, status=status)
+
+        row = self.rate_for(self.ali)
+        self.assertEqual(row["counted"], 3)
+        self.assertEqual(row["attended"], 2)
+        self.assertEqual(row["rate"], 67)
+
+    def test_one_students_absences_do_not_change_another_students_rate(self):
+        session = ClassSession.objects.create(
+            course=self.course, date=timezone.localdate() - timedelta(days=2), topic="Pointers"
+        )
+        AttendanceRecord.objects.create(session=session, enrollment=self.ali_enrollment, status="absent")
+        AttendanceRecord.objects.create(session=session, enrollment=self.mona_enrollment, status="present")
+
+        self.assertEqual(self.rate_for(self.ali)["rate"], 50)
+        self.assertEqual(self.rate_for(self.mona)["rate"], 100)
+
+
 class SessionFormTests(BaseSetup):
     def test_future_session_is_rejected(self):
         self.client.force_login(self.teacher)
@@ -307,6 +354,35 @@ class SessionFormTests(BaseSetup):
         )
         self.assertEqual(response.status_code, 200)
         self.assertFormError(response.context["form"], "date", "This class has not happened yet.")
+
+    def test_today_is_accepted(self):
+        self.client.force_login(self.teacher)
+        response = self.client.post(
+            reverse("tracker:session_create", args=[self.course.pk]),
+            {"date": timezone.localdate(), "topic": "Today's class"},
+        )
+        self.assertRedirects(
+            response,
+            reverse(
+                "tracker:session_detail",
+                args=[self.course.pk, self.course.sessions.get(topic="Today's class").pk],
+            ),
+        )
+
+    def test_another_course_can_hold_a_session_on_the_same_date(self):
+        shared_day = timezone.localdate() - timedelta(days=6)
+        ClassSession.objects.create(course=self.course, date=shared_day, topic="My class that day")
+
+        self.client.force_login(self.other_teacher)
+        response = self.client.post(
+            reverse("tracker:session_create", args=[self.other_course.pk]),
+            {"date": shared_day, "topic": "Same day, other course"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            self.other_course.sessions.filter(date=shared_day, topic="Same day, other course").exists()
+        )
 
     def test_duplicate_date_is_rejected(self):
         self.client.force_login(self.teacher)
