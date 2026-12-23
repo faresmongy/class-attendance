@@ -87,3 +87,11 @@ How the pieces fit:
 - No multi-term or timetable handling: a session is just a date and a topic.
 - SQLite only, and settings read `DJANGO_SECRET_KEY` / `DJANGO_DEBUG` / `DJANGO_ALLOWED_HOSTS`
   from the environment with local-development fallbacks.
+
+## Licence
+
+MIT; see [LICENSE](LICENSE).
+
+## Contact
+
+Fares Mongy · [fmongy9@gmail.com](mailto:fmongy9@gmail.com) · [LinkedIn](https://www.linkedin.com/in/fares-mongy-1ba705391)
