@@ -1,6 +1,8 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import transaction
 from django.db.models import Count, Q
+from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
@@ -9,6 +11,18 @@ from django.views.generic import CreateView, DetailView, ListView
 from .forms import AttendanceFormSet, ClassSessionForm
 from .mixins import CourseAccessMixin
 from .models import AttendanceRecord, ClassSession, Course
+
+
+def mark_everyone_present(session):
+    """A new session starts with the whole class present.
+
+    The teacher then changes the exceptions. One insert for the roster, so it
+    either lands with the session or not at all.
+    """
+    AttendanceRecord.objects.bulk_create(
+        AttendanceRecord(session=session, enrollment=enrollment)
+        for enrollment in session.course.enrollments.all()
+    )
 
 
 def student_rows(course):
@@ -81,14 +95,13 @@ class ClassSessionCreateView(CourseAccessMixin, CreateView):
 
     def form_valid(self, form):
         form.instance.course = self.get_course()
-        response = super().form_valid(form)
-        # A new session starts with the whole class present; the teacher changes the exceptions.
-        AttendanceRecord.objects.bulk_create(
-            AttendanceRecord(session=self.object, enrollment=enrollment)
-            for enrollment in self.get_course().enrollments.all()
-        )
+        # The session and its roster are one write: a failure on either leaves
+        # neither behind, so a session can never appear half-populated.
+        with transaction.atomic():
+            self.object = form.save()
+            mark_everyone_present(self.object)
         messages.success(self.request, "Session added. Mark anyone who was not there.")
-        return response
+        return HttpResponseRedirect(self.get_success_url())
 
     def get_success_url(self):
         return reverse("tracker:session_detail", args=[self.get_course().pk, self.object.pk])
@@ -119,7 +132,10 @@ class SessionDetailView(CourseAccessMixin, View):
         session = self.get_session()
         formset = self.build_formset(session, data=request.POST)
         if formset.is_valid():
-            formset.save()
+            # All rows or none: a failure on a later row rolls back the earlier
+            # ones, so the teacher never gets a half-saved register.
+            with transaction.atomic():
+                formset.save()
             messages.success(request, "Attendance saved.")
             return redirect("tracker:session_detail", course_pk=self.get_course().pk, pk=session.pk)
         return self.render_page(request, session, formset)
