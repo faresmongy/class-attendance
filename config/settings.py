@@ -102,3 +102,14 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "tracker:course_list"
 LOGOUT_REDIRECT_URL = "login"
+
+# Production hardening. Off by default so a laptop run and the compose demo stay
+# plain HTTP; switch it on when the app is served over HTTPS behind a proxy.
+if os.environ.get("DJANGO_SECURE_SSL_REDIRECT", "0") == "1":
+    SECURE_SSL_REDIRECT = True
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
