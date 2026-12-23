@@ -207,7 +207,7 @@ The database is kept in the `postgres_data` volume; `docker compose down -v` del
 python manage.py test
 ```
 
-28 tests, all passing on SQLite and on PostgreSQL 16. They cover:
+30 tests, all passing on SQLite and on PostgreSQL 16. They cover:
 
 - **Marking attendance** with present, absent and late, and that an unknown status is refused.
 - **The attendance percentage**: present and late count as attended, excused sessions are dropped
@@ -221,6 +221,9 @@ python manage.py test
   own course URL is refused with a message, and nothing outside the session is written.
 - **Session dates**: today is accepted, a future date is refused, a second session on a date that
   already has one is refused, and another course may hold a session on that same date.
+- **Atomic writes**: creating a session and its roster is one transaction, and saving a register is
+  one transaction, so a failure on a later row rolls back the rows before it instead of leaving a
+  half-written register behind. Both rollbacks are tested by forcing a failure mid-write.
 
 `.github/workflows/ci.yml` runs the linter (`ruff check .`) and the tests on every push to
 `main` and every pull request, once on SQLite and once against a PostgreSQL service.
@@ -256,7 +259,7 @@ tracker/
   forms.py               ClassSessionForm, AttendanceFormSet (record-membership checks)
   mixins.py              CourseAccessMixin (teacher-only access)
   admin.py               course admin with inline enrollments
-  tests.py               28 tests
+  tests.py               30 tests
   management/commands/seed_demo.py
   templates/             base layout, login, course pages
   static/tracker/        one stylesheet
