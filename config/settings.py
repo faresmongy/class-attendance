@@ -47,12 +47,30 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-DATABASES = {
-    "default": {
+def database_from_env():
+    """SQLite by default, PostgreSQL when DB_ENGINE says so.
+
+    Local runs need nothing set. Production (and docker-compose) sets DB_ENGINE
+    to postgres plus the DB_* variables below; see .env.example.
+    """
+    engine = os.environ.get("DB_ENGINE", "sqlite").strip().lower()
+    if engine in {"postgres", "postgresql", "django.db.backends.postgresql"}:
+        return {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ.get("DB_NAME", "class_attendance"),
+            "USER": os.environ.get("DB_USER", "class_attendance"),
+            "PASSWORD": os.environ.get("DB_PASSWORD", ""),
+            "HOST": os.environ.get("DB_HOST", "localhost"),
+            "PORT": os.environ.get("DB_PORT", "5432"),
+            "CONN_MAX_AGE": int(os.environ.get("DB_CONN_MAX_AGE", "0")),
+        }
+    return {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "NAME": os.environ.get("SQLITE_PATH", str(BASE_DIR / "db.sqlite3")),
     }
-}
+
+
+DATABASES = {"default": database_from_env()}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
