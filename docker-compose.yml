@@ -1,0 +1,42 @@
+# Local PostgreSQL setup: `docker compose up --build`, then open
+# http://127.0.0.1:8000/ and sign in as teacher / demo1234 after seeding:
+#   docker compose exec web python manage.py seed_demo
+#
+# Override any value in a .env file next to this one, or in your shell.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-class_attendance}
+      POSTGRES_USER: ${POSTGRES_USER:-class_attendance}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-password-change-me}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-class_attendance} -d ${POSTGRES_DB:-class_attendance}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-insecure-key-change-me}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      DB_ENGINE: postgres
+      DB_NAME: ${POSTGRES_DB:-class_attendance}
+      DB_USER: ${POSTGRES_USER:-class_attendance}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-dev-password-change-me}
+      DB_HOST: db
+      DB_PORT: "5432"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
