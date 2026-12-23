@@ -1,0 +1,75 @@
+// Entity-relationship diagram for the Class Attendance database.
+// Regenerate with:  dot -Tpng docs/schema.dot -o docs/er-diagram.png
+digraph schema {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=11, nodesep=0.45, ranksep=0.9,
+         label="Class Attendance: one teacher, many courses; each attendance row joins one session to one enrollment",
+         labelloc=t, pad=0.3];
+  node  [shape=plaintext, fontname="Helvetica", fontsize=10];
+  edge  [fontname="Helvetica", fontsize=9, arrowsize=0.7];
+
+  user [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#1f3b57"><FONT COLOR="white"><B>User</B> (django.contrib.auth)</FONT></TD></TR>
+      <TR><TD ALIGN="LEFT">id  PK</TD></TR>
+      <TR><TD ALIGN="LEFT">username, password</TD></TR>
+      <TR><TD ALIGN="LEFT">first_name, last_name, email</TD></TR>
+    </TABLE>>];
+
+  course [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#1f3b57"><FONT COLOR="white"><B>Course</B></FONT></TD></TR>
+      <TR><TD ALIGN="LEFT">id  PK</TD></TR>
+      <TR><TD ALIGN="LEFT">code  UNIQUE</TD></TR>
+      <TR><TD ALIGN="LEFT">name</TD></TR>
+      <TR><TD ALIGN="LEFT">description</TD></TR>
+      <TR><TD ALIGN="LEFT">teacher_id  FK to User</TD></TR>
+      <TR><TD ALIGN="LEFT">created_at</TD></TR>
+    </TABLE>>];
+
+  student [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#1f3b57"><FONT COLOR="white"><B>Student</B></FONT></TD></TR>
+      <TR><TD ALIGN="LEFT">id  PK</TD></TR>
+      <TR><TD ALIGN="LEFT">full_name</TD></TR>
+      <TR><TD ALIGN="LEFT">email  UNIQUE</TD></TR>
+      <TR><TD ALIGN="LEFT">enrolled_at</TD></TR>
+    </TABLE>>];
+
+  enrollment [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#1f3b57"><FONT COLOR="white"><B>Enrollment</B></FONT></TD></TR>
+      <TR><TD ALIGN="LEFT">id  PK</TD></TR>
+      <TR><TD ALIGN="LEFT">course_id  FK to Course</TD></TR>
+      <TR><TD ALIGN="LEFT">student_id  FK to Student</TD></TR>
+      <TR><TD ALIGN="LEFT">joined_on</TD></TR>
+      <TR><TD ALIGN="LEFT"><FONT COLOR="#8a2b2b">UNIQUE (course, student)</FONT></TD></TR>
+    </TABLE>>];
+
+  session [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#1f3b57"><FONT COLOR="white"><B>ClassSession</B></FONT></TD></TR>
+      <TR><TD ALIGN="LEFT">id  PK</TD></TR>
+      <TR><TD ALIGN="LEFT">course_id  FK to Course</TD></TR>
+      <TR><TD ALIGN="LEFT">date</TD></TR>
+      <TR><TD ALIGN="LEFT">topic</TD></TR>
+      <TR><TD ALIGN="LEFT"><FONT COLOR="#8a2b2b">UNIQUE (course, date)</FONT></TD></TR>
+    </TABLE>>];
+
+  record [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD BGCOLOR="#1f3b57"><FONT COLOR="white"><B>AttendanceRecord</B></FONT></TD></TR>
+      <TR><TD ALIGN="LEFT">id  PK</TD></TR>
+      <TR><TD ALIGN="LEFT">session_id  FK to ClassSession</TD></TR>
+      <TR><TD ALIGN="LEFT">enrollment_id  FK to Enrollment</TD></TR>
+      <TR><TD ALIGN="LEFT">status: present | absent | late | excused</TD></TR>
+      <TR><TD ALIGN="LEFT">updated_at</TD></TR>
+      <TR><TD ALIGN="LEFT"><FONT COLOR="#8a2b2b">UNIQUE (session, enrollment)</FONT></TD></TR>
+    </TABLE>>];
+
+  user       -> course     [label="1 teacher : N courses"];
+  course     -> enrollment [label="1 : N"];
+  student    -> enrollment [label="1 : N"];
+  course     -> session    [label="1 : N"];
+  session    -> record     [label="1 : N"];
+  enrollment -> record     [label="1 : N", constraint=false];
+}
