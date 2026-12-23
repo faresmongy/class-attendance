@@ -4,6 +4,7 @@ Run them with `python manage.py test`.
 """
 
 from datetime import timedelta
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
@@ -343,6 +344,48 @@ class AttendanceRateTests(BaseSetup):
 
         self.assertEqual(self.rate_for(self.ali)["rate"], 50)
         self.assertEqual(self.rate_for(self.mona)["rate"], 100)
+
+
+class TransactionTests(BaseSetup):
+    """A write that fails part way through must leave nothing behind."""
+
+    def test_a_failure_while_building_the_roster_rolls_back_the_session(self):
+        self.client.force_login(self.teacher)
+        today = timezone.localdate()
+
+        with mock.patch("tracker.views.mark_everyone_present", side_effect=RuntimeError("insert failed")):
+            with self.assertRaises(RuntimeError):
+                self.client.post(
+                    reverse("tracker:session_create", args=[self.course.pk]),
+                    {"date": today, "topic": "Half written"},
+                )
+
+        self.assertFalse(self.course.sessions.filter(topic="Half written").exists())
+
+    def test_a_failure_on_a_later_row_rolls_back_the_whole_submission(self):
+        self.client.force_login(self.teacher)
+        records = list(self.session.records.order_by("pk"))
+        payload = self.attendance_payload(self.session, {record.pk: "absent" for record in records})
+        real_save = AttendanceRecord.save
+        saved = []
+
+        def save_until_the_second_row(record, *args, **kwargs):
+            saved.append(record.pk)
+            if len(saved) == 2:
+                raise RuntimeError("the database went away")
+            return real_save(record, *args, **kwargs)
+
+        with mock.patch.object(AttendanceRecord, "save", save_until_the_second_row):
+            with self.assertRaises(RuntimeError):
+                self.client.post(
+                    reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]), payload
+                )
+
+        # The first row really was written before the failure, and the rollback
+        # took it back out again.
+        self.assertGreaterEqual(len(saved), 2)
+        self.assertEqual(self.session.records.filter(status="absent").count(), 0)
+        self.assertEqual(self.session.records.filter(status="present").count(), len(records))
 
 
 class SessionFormTests(BaseSetup):
