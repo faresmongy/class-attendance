@@ -1,7 +1,13 @@
+"""Tests for the attendance app.
+
+Run them with `python manage.py test`.
+"""
+
 from datetime import timedelta
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -10,16 +16,22 @@ from .models import AttendanceRecord, ClassSession, Course, Enrollment, Student
 
 
 class BaseSetup(TestCase):
+    """Two teachers, one course each, three students in the first course."""
+
     def setUp(self):
         self.teacher = User.objects.create_user("teacher", password="pw-for-tests")
         self.other_teacher = User.objects.create_user("other", password="pw-for-tests")
         self.course = Course.objects.create(code="CS101", name="Intro to CS", teacher=self.teacher)
-        self.other_course = Course.objects.create(code="CS202", name="Data Structures", teacher=self.other_teacher)
+        self.other_course = Course.objects.create(
+            code="CS202", name="Data Structures", teacher=self.other_teacher
+        )
 
         self.ali = Student.objects.create(full_name="Ali Hassan", email="ali@example.com")
         self.mona = Student.objects.create(full_name="Mona Adel", email="mona@example.com")
+        self.hoda = Student.objects.create(full_name="Hoda Samir", email="hoda@example.com")
         self.ali_enrollment = Enrollment.objects.create(course=self.course, student=self.ali)
-        Enrollment.objects.create(course=self.course, student=self.mona)
+        self.mona_enrollment = Enrollment.objects.create(course=self.course, student=self.mona)
+        self.hoda_enrollment = Enrollment.objects.create(course=self.course, student=self.hoda)
 
         self.session = ClassSession.objects.create(
             course=self.course,
@@ -29,21 +41,133 @@ class BaseSetup(TestCase):
         for enrollment in self.course.enrollments.all():
             AttendanceRecord.objects.create(session=self.session, enrollment=enrollment)
 
+        # A second teacher's course, with its own session and record.
+        self.other_student = Student.objects.create(full_name="Sara Nabil", email="sara@example.com")
+        self.other_enrollment = Enrollment.objects.create(
+            course=self.other_course, student=self.other_student
+        )
+        self.other_session = ClassSession.objects.create(
+            course=self.other_course,
+            date=timezone.localdate() - timedelta(days=1),
+            topic="Stacks",
+        )
+        self.other_record = AttendanceRecord.objects.create(
+            session=self.other_session, enrollment=self.other_enrollment
+        )
+
+    def attendance_payload(self, session, statuses=None, total_forms=None):
+        """Build the POST body the attendance page sends.
+
+        `statuses` maps an AttendanceRecord pk to the status to submit for it.
+        """
+        statuses = statuses or {}
+        records = list(session.records.all())
+        count = len(records) if total_forms is None else total_forms
+        data = {
+            "records-TOTAL_FORMS": str(count),
+            "records-INITIAL_FORMS": str(len(records)),
+            "records-MIN_NUM_FORMS": "0",
+            "records-MAX_NUM_FORMS": "1000",
+        }
+        for index, record in enumerate(records):
+            data[f"records-{index}-id"] = str(record.pk)
+            data[f"records-{index}-status"] = statuses.get(record.pk, "present")
+        return data
+
+    def status_of(self, record):
+        record.refresh_from_db()
+        return record.status
+
+
+class AttendanceMarkingTests(BaseSetup):
+    def test_teacher_can_mark_present_absent_and_late(self):
+        self.client.force_login(self.teacher)
+        payload = self.attendance_payload(
+            self.session,
+            {
+                self.ali_enrollment.attendance_records.get().pk: "absent",
+                self.mona_enrollment.attendance_records.get().pk: "late",
+                self.hoda_enrollment.attendance_records.get().pk: "present",
+            },
+        )
+
+        response = self.client.post(
+            reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]), payload
+        )
+
+        self.assertRedirects(
+            response, reverse("tracker:session_detail", args=[self.course.pk, self.session.pk])
+        )
+        self.assertEqual(self.ali_enrollment.attendance_records.get().status, "absent")
+        self.assertEqual(self.mona_enrollment.attendance_records.get().status, "late")
+        self.assertEqual(self.hoda_enrollment.attendance_records.get().status, "present")
+
+    def test_late_counts_as_attended(self):
+        # Everyone is present in setUp; make Ali late and add one absent session.
+        self.ali_enrollment.attendance_records.filter(session=self.session).update(status="late")
+        earlier = ClassSession.objects.create(
+            course=self.course, date=timezone.localdate() - timedelta(days=2), topic="Loops"
+        )
+        AttendanceRecord.objects.create(session=earlier, enrollment=self.ali_enrollment, status="absent")
+
+        self.client.force_login(self.teacher)
+        response = self.client.get(reverse("tracker:course_detail", args=[self.course.pk]))
+
+        row = next(row for row in response.context["rows"] if row["student"] == self.ali)
+        self.assertEqual(row["counted"], 2)
+        self.assertEqual(row["attended"], 1)
+        self.assertEqual(row["rate"], 50)
+
+    def test_attendance_rate_skips_excused_sessions(self):
+        earlier = ClassSession.objects.create(
+            course=self.course, date=timezone.localdate() - timedelta(days=2), topic="Loops"
+        )
+        AttendanceRecord.objects.create(session=earlier, enrollment=self.ali_enrollment, status="present")
+        excused = ClassSession.objects.create(
+            course=self.course, date=timezone.localdate() - timedelta(days=3), topic="Functions"
+        )
+        AttendanceRecord.objects.create(session=excused, enrollment=self.ali_enrollment, status="excused")
+
+        self.client.force_login(self.teacher)
+        response = self.client.get(reverse("tracker:course_detail", args=[self.course.pk]))
+
+        row = next(row for row in response.context["rows"] if row["student"] == self.ali)
+        self.assertEqual(row["counted"], 2)
+        self.assertEqual(row["rate"], 100)
+
+    def test_a_student_cannot_be_recorded_twice_in_the_same_session(self):
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                AttendanceRecord.objects.create(
+                    session=self.session, enrollment=self.ali_enrollment, status="absent"
+                )
+        self.assertEqual(
+            AttendanceRecord.objects.filter(session=self.session, enrollment=self.ali_enrollment).count(), 1
+        )
+
+    def test_a_record_for_a_student_in_another_course_is_rejected(self):
+        record = AttendanceRecord(session=self.session, enrollment=self.other_enrollment)
+        with self.assertRaises(ValidationError):
+            record.full_clean()
+
+    def test_unknown_status_is_rejected(self):
+        self.client.force_login(self.teacher)
+        record = self.ali_enrollment.attendance_records.get()
+        payload = self.attendance_payload(self.session, {record.pk: "teleported"})
+
+        response = self.client.post(
+            reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]), payload
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Select a valid choice")
+        self.assertEqual(self.status_of(record), "present")
+
 
 class AccessTests(BaseSetup):
     def test_anonymous_user_is_sent_to_login(self):
         response = self.client.get(reverse("tracker:course_list"))
         self.assertRedirects(response, f"{reverse('login')}?next={reverse('tracker:course_list')}")
-
-    def test_other_teacher_cannot_open_the_course(self):
-        self.client.force_login(self.other_teacher)
-        response = self.client.get(reverse("tracker:course_detail", args=[self.course.pk]))
-        self.assertEqual(response.status_code, 403)
-
-    def test_other_teacher_cannot_save_attendance(self):
-        self.client.force_login(self.other_teacher)
-        response = self.client.post(reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]))
-        self.assertEqual(response.status_code, 403)
 
     def test_course_list_only_shows_own_courses(self):
         self.client.force_login(self.teacher)
@@ -51,50 +175,127 @@ class AccessTests(BaseSetup):
         self.assertContains(response, "CS101")
         self.assertNotContains(response, "CS202")
 
+    def test_other_teacher_cannot_open_the_course(self):
+        self.client.force_login(self.other_teacher)
+        response = self.client.get(reverse("tracker:course_detail", args=[self.course.pk]))
+        self.assertEqual(response.status_code, 403)
 
-class AttendanceTests(BaseSetup):
-    def test_teacher_can_mark_attendance(self):
-        self.client.force_login(self.teacher)
-        records = list(self.session.records.order_by("pk"))
-        data = {
-            "records-TOTAL_FORMS": str(len(records)),
-            "records-INITIAL_FORMS": str(len(records)),
-            "records-MIN_NUM_FORMS": "0",
-            "records-MAX_NUM_FORMS": "1000",
-        }
-        for index, record in enumerate(records):
-            data[f"records-{index}-id"] = str(record.pk)
-            data[f"records-{index}-status"] = "absent" if record.enrollment == self.ali_enrollment else "present"
+    def test_other_teacher_cannot_open_a_session(self):
+        self.client.force_login(self.other_teacher)
+        response = self.client.get(
+            reverse("tracker:session_detail", args=[self.course.pk, self.session.pk])
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_other_teacher_cannot_add_a_session(self):
+        self.client.force_login(self.other_teacher)
+        response = self.client.get(reverse("tracker:session_create", args=[self.course.pk]))
+        self.assertEqual(response.status_code, 403)
 
         response = self.client.post(
-            reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]), data
+            reverse("tracker:session_create", args=[self.course.pk]),
+            {"date": timezone.localdate(), "topic": "Sneaky"},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(self.course.sessions.filter(topic="Sneaky").exists())
+
+    def test_other_teacher_cannot_save_attendance(self):
+        self.client.force_login(self.other_teacher)
+        payload = self.attendance_payload(self.session, {self.ali_enrollment.attendance_records.get().pk: "absent"})
+
+        response = self.client.post(
+            reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]), payload
         )
 
-        self.assertRedirects(response, reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]))
-        self.assertEqual(self.ali_enrollment.attendance_records.get().status, AttendanceRecord.Status.ABSENT)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.ali_enrollment.attendance_records.get().status, "present")
 
-    def test_attendance_rate_skips_excused_sessions(self):
-        # setUp already marked everyone present for yesterday's session.
-        loops = ClassSession.objects.create(
-            course=self.course, date=timezone.localdate() - timedelta(days=2), topic="Loops"
-        )
-        AttendanceRecord.objects.create(session=loops, enrollment=self.ali_enrollment, status="present")
-        extra = ClassSession.objects.create(
-            course=self.course, date=timezone.localdate() - timedelta(days=3), topic="Functions"
-        )
-        AttendanceRecord.objects.create(session=extra, enrollment=self.ali_enrollment, status="excused")
-
+    def test_missing_course_is_a_404(self):
         self.client.force_login(self.teacher)
-        response = self.client.get(reverse("tracker:course_detail", args=[self.course.pk]))
-        ali_row = next(row for row in response.context["rows"] if row["student"] == self.ali)
-        self.assertEqual(ali_row["counted"], 2)
-        self.assertEqual(ali_row["rate"], 100)
+        response = self.client.get(reverse("tracker:course_detail", args=[self.course.pk + 999]))
+        self.assertEqual(response.status_code, 404)
 
-    def test_record_for_another_course_is_rejected(self):
-        foreign = Enrollment.objects.create(course=self.other_course, student=self.mona)
-        record = AttendanceRecord(session=self.session, enrollment=foreign)
-        with self.assertRaises(ValidationError):
-            record.full_clean()
+
+class IdTamperingTests(BaseSetup):
+    """A teacher changing an id in the request must not reach another teacher's data."""
+
+    def test_cannot_submit_attendance_for_another_teachers_record(self):
+        self.client.force_login(self.teacher)
+        own_record = self.ali_enrollment.attendance_records.get()
+        payload = self.attendance_payload(self.session, {own_record.pk: "absent"})
+        # Swap the first record id for one that belongs to the other teacher's session.
+        payload["records-0-id"] = str(self.other_record.pk)
+        payload["records-0-status"] = "absent"
+
+        response = self.client.post(
+            reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]), payload
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "is not part of this session")
+        self.assertEqual(self.status_of(self.other_record), "present")
+        self.assertEqual(
+            AttendanceRecord.objects.filter(session=self.session).count(),
+            self.course.enrollments.count(),
+        )
+
+    def test_a_record_id_that_does_not_exist_is_refused(self):
+        self.client.force_login(self.teacher)
+        payload = self.attendance_payload(self.session, {self.ali_enrollment.attendance_records.get().pk: "absent"})
+        payload["records-0-id"] = "999999"
+
+        response = self.client.post(
+            reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]), payload
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "is not part of this session")
+
+    def test_the_same_record_submitted_twice_is_refused(self):
+        self.client.force_login(self.teacher)
+        records = list(self.session.records.all())
+        payload = self.attendance_payload(self.session, {records[0].pk: "absent"})
+        payload["records-1-id"] = str(records[0].pk)
+
+        response = self.client.post(
+            reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]), payload
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "submitted twice")
+        self.assertEqual(self.status_of(records[0]), "present")
+
+    def test_extra_forms_cannot_create_records(self):
+        self.client.force_login(self.teacher)
+        records = list(self.session.records.all())
+        payload = self.attendance_payload(self.session, total_forms=len(records) + 1)
+        payload[f"records-{len(records)}-status"] = "absent"
+
+        response = self.client.post(
+            reverse("tracker:session_detail", args=[self.course.pk, self.session.pk]), payload
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "is not part of this session")
+        self.assertEqual(AttendanceRecord.objects.filter(session=self.session).count(), len(records))
+
+    def test_cannot_open_another_courses_session_through_own_course(self):
+        self.client.force_login(self.teacher)
+        response = self.client.get(
+            reverse("tracker:session_detail", args=[self.course.pk, self.other_session.pk])
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_cannot_post_attendance_to_another_courses_session(self):
+        self.client.force_login(self.teacher)
+        payload = self.attendance_payload(self.other_session, {self.other_record.pk: "absent"})
+
+        response = self.client.post(
+            reverse("tracker:session_detail", args=[self.course.pk, self.other_session.pk]), payload
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.status_of(self.other_record), "present")
 
 
 class SessionFormTests(BaseSetup):
@@ -115,6 +316,15 @@ class SessionFormTests(BaseSetup):
         )
         self.assertEqual(response.status_code, 200)
         self.assertFormError(response.context["form"], "date", "A session already exists for this date.")
+
+    def test_blank_topic_is_rejected(self):
+        self.client.force_login(self.teacher)
+        response = self.client.post(
+            reverse("tracker:session_create", args=[self.course.pk]),
+            {"date": timezone.localdate(), "topic": "   "},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(self.course.sessions.filter(date=timezone.localdate()).exists())
 
     def test_new_session_creates_a_record_for_every_student(self):
         self.client.force_login(self.teacher)
