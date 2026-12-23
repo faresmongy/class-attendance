@@ -90,6 +90,9 @@ class AttendanceRecord(models.Model):
         return f"{self.enrollment.student} - {self.get_status_display()}"
 
     def clean(self):
+        super().clean()
+        if self.status and self.status not in self.Status.values:
+            raise ValidationError({"status": "Unknown attendance status."})
         if self.session_id and self.enrollment_id:
             if self.session.course_id != self.enrollment.course_id:
                 raise ValidationError("That student is not enrolled in this course.")

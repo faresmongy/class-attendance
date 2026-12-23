@@ -1,13 +1,12 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Q
-from django.forms import modelformset_factory
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView
 
-from .forms import ClassSessionForm
+from .forms import AttendanceFormSet, ClassSessionForm
 from .mixins import CourseAccessMixin
 from .models import AttendanceRecord, ClassSession, Course
 
@@ -95,9 +94,6 @@ class ClassSessionCreateView(CourseAccessMixin, CreateView):
         return reverse("tracker:session_detail", args=[self.get_course().pk, self.object.pk])
 
 
-AttendanceFormSet = modelformset_factory(AttendanceRecord, fields=["status"], extra=0, can_delete=False)
-
-
 class SessionDetailView(CourseAccessMixin, View):
     template_name = "tracker/session_detail.html"
 
@@ -106,7 +102,7 @@ class SessionDetailView(CourseAccessMixin, View):
 
     def build_formset(self, session, data=None):
         records = session.records.select_related("enrollment__student").order_by("enrollment__student__full_name")
-        return AttendanceFormSet(data, queryset=records, prefix="records")
+        return AttendanceFormSet(data, queryset=records, prefix="records", session=session)
 
     def render_page(self, request, session, formset):
         return render(

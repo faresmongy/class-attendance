@@ -30,7 +30,10 @@
               {{ form.id }}
               {{ form.instance.enrollment.student.full_name }}
             </td>
-            <td>{{ form.status }}</td>
+            <td>
+              {{ form.status }}
+              {% for error in form.status.errors %}<p class="error">{{ error }}</p>{% endfor %}
+            </td>
           </tr>
         {% empty %}
           <tr><td colspan="2" class="muted">Nobody is enrolled in this course.</td></tr>
