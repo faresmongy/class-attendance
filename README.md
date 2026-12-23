@@ -188,6 +188,19 @@ The app is then on http://127.0.0.1:8000/. Override any value with a `.env` file
 and a development-only secret key, so set `DJANGO_SECRET_KEY` before putting it anywhere real.
 The database is kept in the `postgres_data` volume; `docker compose down -v` deletes it.
 
+## Technical decisions
+
+- **Django with class-based views and one permission mixin.** The rule that a teacher only reaches their own courses lives in one place instead of being repeated in every view.
+- **A formset for the attendance roster.** The teacher marks a whole session and saves it in one POST, which matches how a register is actually taken.
+- **Settings read from the environment, SQLite by default.** The app runs locally with no setup, and the same code runs against PostgreSQL in Docker and in CI.
+- **Tests run on both SQLite and PostgreSQL in CI**, because the two disagree on constraints and a bug that only shows on one is still a bug.
+
+## Problems hit and how they were fixed
+
+- Attendance rows could be posted for a student who was not enrolled in that session. The view now refuses a row that is not part of the session.
+- The database settings were hard-coded, so the Docker image and CI could not point the app at PostgreSQL. They are now read from the environment.
+- CI only ran the tests on SQLite, which hid the PostgreSQL differences. It now runs both.
+
 ## Tests
 
 ```bash
